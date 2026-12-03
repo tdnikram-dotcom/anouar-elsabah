@@ -1,0 +1,36 @@
+// Google Apps Script — الصق هذا الكود في مشروع مرتبط بالشيت ثم انشره Web App
+const SHEET_ID='1Pt6V-6qA8rLp3wCDTkE8bHUqptsWif2IwIfxK5BkOHs';
+const W="أدرار،الشلف،الأغواط،أم البواقي،باتنة،بجاية،بسكرة،بشار،البليدة،البويرة،تمنراست،تبسة،تلمسان،تيارت،تيزي وزو،الجزائر،الجلفة،جيجل،سطيف،سعيدة،سكيكدة،سيدي بلعباس،عنابة،قالمة،قسنطينة،المدية،مستغانم،المسيلة،معسكر،ورقلة،وهران،البيض،إليزي،برج بوعريريج،بومرداس،الطارف،تندوف،تيسمسيلت،الوادي،خنشلة،سوق أهراس،تيبازة،ميلة،عين الدفلى،النعامة،عين تموشنت،غرداية،غليزان،تيميمون،برج باجي مختار،أولاد جلال،بني عباس،عين صالح،عين قزام،تقرت،جانت،المغير،المنيعة".split("،").map((n,i)=>String(i+1).padStart(2,"0")+" "+n);
+const PERIODS=["❄️ أسبوع شعبان – أسبوع رمضان","🕌 15 يوم الأوائل","✨ 15 يوم الأواخر","🕋 21 يوم","✨ شهر أو أكثر","🕌 أسبوع رمضان – أسبوع شوال"];
+const PAYS=["💵 دفع كاش (نقداً)","💳 دفع بالتقسيط"],AIR=["مطار الجزائر","مطار وهران","مطار قسنطينة"];
+const out=o=>ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+const sh=()=>SpreadsheetApp.openById(SHEET_ID).getSheets()[0];
+function doGet(){return out({ok:true})} // لا يكشف أي بيانات
+function doPost(e){try{const d=JSON.parse(e.postData.contents);
+ if(d.action==='register')return out(register(d));
+ if(d.action==='login')return out(login(d));
+ if(d.action==='list')return out(list(d));
+ return out({ok:false,error:'bad action'})}catch(x){return out({ok:false,error:'error'})}}
+function register(d){
+ const name=String(d.name||'').trim(),phone=String(d.phone||''),count=Number(d.count);
+ if(name.length<5||name.length>80||!/^0[567]\d{8}$/.test(phone)||!W.includes(d.wilaya)||!PERIODS.includes(d.period)||!PAYS.includes(d.pay)||!AIR.includes(d.airport)||!Number.isInteger(count)||count<1||count>50)return{ok:false,error:'بيانات غير صالحة'};
+ let amt='';if(d.pay===PAYS[0]&&d.amount!==''&&d.amount!=null){amt=Number(d.amount);if(!(amt>=0)||amt>1e8)return{ok:false,error:'مبلغ غير صالح'}}
+ const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{const c=CacheService.getScriptCache(),k='r_'+String(d.reqId||'').slice(0,64);
+  if(!d.reqId)return{ok:false,error:'bad request'};
+  if(c.get(k))return{ok:true,id:c.get(k)}; // طلب مكرر
+  const dk='d_'+phone+d.period;if(c.get(dk))return{ok:false,error:'هذا الرقم مسجّل مسبقاً لنفس الفترة، سنتواصل معكم'};
+  const s=sh();s.appendRow([new Date(),name,'',d.period,d.pay,amt,count,d.airport,d.wilaya]);
+  const r=s.getLastRow();s.getRange(r,3).setNumberFormat('@').setValue(phone);SpreadsheetApp.flush();
+  const id='AS27-'+String(r).padStart(4,'0');c.put(k,id,21600);c.put(dk,'1',21600);return{ok:true,id:id}
+ }finally{lock.releaseLock()}}
+// شغّل مرة واحدة من المحرر بعد تعديل كلمة المرور: setAdminPassword('كلمة-قوية')
+function setAdminPassword(p){PropertiesService.getScriptProperties().setProperty('H',hash(p))}
+function hash(p){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,'as27|'+p).map(b=>('0'+(b&255).toString(16)).slice(-2)).join('')}
+function login(d){const c=CacheService.getScriptCache(),f=+(c.get('fail')||0);
+ if(f>=5)return{ok:false,error:'محاولات كثيرة، انتظر 15 دقيقة'};
+ const H=PropertiesService.getScriptProperties().getProperty('H');
+ if(!H||hash(String(d.password||''))!==H){c.put('fail',String(f+1),900);return{ok:false,error:'كلمة المرور غير صحيحة'}}
+ const t=Utilities.getUuid()+Utilities.getUuid();c.put('t_'+t,'1',7200);return{ok:true,token:t}}
+function list(d){if(!CacheService.getScriptCache().get('t_'+d.token))return{ok:false,error:'auth'};
+ const v=sh().getDataRange().getDisplayValues();return{ok:true,rows:v.slice(1)}}
